@@ -66,7 +66,8 @@ data class WallpaperItem(
     val category: String,
     val title: String,
     val imageUrl: String,
-    val createdAt: String
+    val createdAt: String,
+    val isAiGenerated: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
@@ -99,7 +100,8 @@ private fun DarkVisionApp() {
                 category = "Galaxy",
                 title = "Violet Nebula",
                 imageUrl = "file:///android_asset/wallpapers/galaxy_nebula.webp",
-                createdAt = "2026-12-19T20:00:00Z"
+                createdAt = "2026-12-19T20:00:00Z",
+                isAiGenerated = true
             )
         )
     }
@@ -145,7 +147,8 @@ private fun DarkVisionApp() {
                                     category = item.optString("category", "Wallpaper"),
                                     title = item.optString("trend_title", item.optString("category")),
                                     imageUrl = if (path.startsWith("http")) path else API_BASE + path,
-                                    createdAt = item.optString("created_at")
+                                    createdAt = item.optString("created_at"),
+                                    isAiGenerated = item.optBoolean("is_ai_generated", item.optString("model").contains("gemini", true))
                                 )
                             )
                         }
@@ -231,7 +234,9 @@ private fun DarkVisionApp() {
                 }
 
                 val categoryWallpapers = when (selectedCategory) {
-                    "All", "AI Generated" -> wallpapers
+                    "All" -> wallpapers
+                    "AI Generated" -> wallpapers.filter { it.isAiGenerated }
+                    // Until the backend supplies popularity metrics, Trending shows the newest additions.
                     "Trending" -> wallpapers.sortedByDescending { it.createdAt }
                     else -> wallpapers.filter { it.category.equals(selectedCategory, true) }
                 }
