@@ -2,11 +2,17 @@ import os
 import re
 import sqlite3
 import hashlib
+import threading
+import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import feedparser
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.staticfiles import StaticFiles
+from google import genai
+from google.genai import types
 
 DB_PATH = os.getenv("DATABASE_PATH", "wallpaper_studio.db")
 # Allow the requested 10-minute cadence; clamp invalid values to at least 1 minute.
@@ -14,8 +20,14 @@ SCAN_INTERVAL = max(1, int(os.getenv("SCAN_INTERVAL_MINUTES", "60")))
 WALLPAPERS_PER_CATEGORY_PER_HOUR = max(1, int(os.getenv("WALLPAPERS_PER_CATEGORY_PER_HOUR", "1")))
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 FEEDS = [x.strip() for x in os.getenv("TREND_RSS_FEEDS", "").split(",") if x.strip()]
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+WALLPAPER_DIR = Path(os.getenv("WALLPAPER_OUTPUT_DIR", "generated_wallpapers"))
+WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
+_generation_lock = threading.Lock()
 
-app = FastAPI(title="AI Wallpaper Studio Trend Engine", version="0.2.0")
+app = FastAPI(title="Dark Vision AI Trend and Wallpaper Engine", version="0.3.0")
+app.mount("/wallpaper-files", StaticFiles(directory=str(WALLPAPER_DIR)), name="wallpaper-files")
 
 CATEGORY_RULES = {
     "Anime": ["anime", "manga", "animation", "kawaii"],
@@ -36,6 +48,11 @@ def db():
         id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT,
         source TEXT NOT NULL, category TEXT NOT NULL, prompt TEXT NOT NULL,
         discovered_at TEXT NOT NULL, source_url TEXT
+    )""")
+    con.execute("""CREATE TABLE IF NOT EXISTS wallpapers (
+        id TEXT PRIMARY KEY, category TEXT NOT NULL, trend_title TEXT NOT NULL,
+        filename TEXT NOT NULL, prompt TEXT NOT NULL, model TEXT NOT NULL,
+        created_at TEXT NOT NULL, source_url TEXT
     )""")
     return con
 
@@ -82,12 +99,93 @@ def scan_feeds():
                 inserted += cur.rowcount
     return {"sources_checked": len(FEEDS), "new_trends": inserted}
 
+def latest_trend_for_category(category):
+    with db() as con:
+        row = con.execute(
+            "SELECT title, summary, source_url FROM trends WHERE category=? "
+            "ORDER BY discovered_at DESC LIMIT 1", (category,)
+        ).fetchone()
+    if row:
+        return dict(row)
+    return {
+        "title": f"Fresh visual concept for {category}",
+        "summary": f"Create a distinctive original wallpaper in the {category} category.",
+        "source_url": "",
+    }
+
+def generate_category_wallpaper(client, category):
+    trend = latest_trend_for_category(category)
+    prompt = make_original_prompt(trend["title"], trend.get("summary"), category)
+    prompt += (
+        " Portrait smartphone wallpaper, 9:16 aspect ratio. Make the image visually "
+        "striking and original. No text, letters, logos, signatures or watermark. "
+        "Do not imitate an existing artwork, copyrighted character, or branded design."
+    )
+    response = client.models.generate_content(
+        model=GEMINI_IMAGE_MODEL,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_modalities=["TEXT", "IMAGE"],
+            image_config=types.ImageConfig(aspect_ratio="9:16"),
+        ),
+    )
+    image_bytes = None
+    mime_type = "image/png"
+    for candidate in (response.candidates or []):
+        content = getattr(candidate, "content", None)
+        for part in (getattr(content, "parts", None) or []):
+            inline = getattr(part, "inline_data", None)
+            if inline and getattr(inline, "data", None):
+                image_bytes = inline.data
+                mime_type = getattr(inline, "mime_type", None) or mime_type
+                break
+        if image_bytes:
+            break
+    if not image_bytes:
+        raise RuntimeError("Gemini response contained no image data")
+    extension = "jpg" if "jpeg" in mime_type else "png"
+    wallpaper_id = uuid.uuid4().hex
+    filename = f"{category.lower()}_{wallpaper_id}.{extension}"
+    (WALLPAPER_DIR / filename).write_bytes(image_bytes)
+    created_at = datetime.now(timezone.utc).isoformat()
+    with db() as con:
+        con.execute(
+            "INSERT INTO wallpapers VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (wallpaper_id, category, trend["title"], filename, prompt,
+             GEMINI_IMAGE_MODEL, created_at, trend.get("source_url", ""))
+        )
+    return {"id": wallpaper_id, "category": category, "filename": filename,
+            "url": f"/wallpaper-files/{filename}", "created_at": created_at}
+
+def generate_hourly_batch():
+    if not GEMINI_API_KEY:
+        return {"status": "skipped", "reason": "GEMINI_API_KEY is not configured"}
+    if not _generation_lock.acquire(blocking=False):
+        return {"status": "skipped", "reason": "A generation batch is already running"}
+    generated, failures = [], []
+    try:
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        for category in CATEGORY_RULES:
+            try:
+                generated.append(generate_category_wallpaper(client, category))
+            except Exception as exc:
+                failures.append({"category": category, "error": str(exc)[:400]})
+        return {"status": "completed", "target": len(CATEGORY_RULES),
+                "generated": len(generated), "failed": failures,
+                "wallpapers": generated}
+    finally:
+        _generation_lock.release()
+
 @app.on_event("startup")
 def start_scheduler():
     from apscheduler.schedulers.background import BackgroundScheduler
     scheduler = BackgroundScheduler(timezone="UTC")
     scheduler.add_job(scan_feeds, "interval", minutes=SCAN_INTERVAL,
-                      id="trend_scan", replace_existing=True)
+                      id="trend_scan", replace_existing=True, max_instances=1,
+                      coalesce=True)
+    scheduler.add_job(generate_hourly_batch, "interval", hours=1,
+                      id="hourly_wallpaper_generation", replace_existing=True,
+                      max_instances=1, coalesce=True)
     scheduler.start()
     app.state.scheduler = scheduler
 
@@ -126,11 +224,45 @@ def manual_scan(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=401, detail="Unauthorized")
     return scan_feeds()
 
+@app.get("/wallpapers")
+def wallpapers(category: str | None = None, limit: int = 100):
+    limit = max(1, min(limit, 300))
+    with db() as con:
+        if category:
+            rows = con.execute(
+                "SELECT * FROM wallpapers WHERE category=? ORDER BY created_at DESC LIMIT ?",
+                (category, limit)).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM wallpapers ORDER BY created_at DESC LIMIT ?",
+                (limit,)).fetchall()
+    return [
+        {**dict(row), "url": f"/wallpaper-files/{row['filename']}"}
+        for row in rows
+    ]
+
+@app.post("/admin/generate-now")
+def generate_now(authorization: str | None = Header(default=None)):
+    if not ADMIN_TOKEN or authorization != f"Bearer {ADMIN_TOKEN}":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return generate_hourly_batch()
+
 @app.get("/generation/status")
 def generation_status():
-    configured = bool(os.getenv("IMAGE_PROVIDER_URL") and os.getenv("IMAGE_PROVIDER_API_KEY"))
+    with db() as con:
+        count = con.execute("SELECT COUNT(*) FROM wallpapers").fetchone()[0]
+        latest = con.execute(
+            "SELECT created_at FROM wallpapers ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
     return {
-        "configured": configured,
-        "message": "Provider credentials are present; implement the provider-specific adapter before generation."
-        if configured else "Trend discovery is independent. Configure a licensed image provider to enable automatic image rendering."
+        "configured": bool(GEMINI_API_KEY),
+        "provider": "Google Gemini",
+        "model": GEMINI_IMAGE_MODEL,
+        "schedule": "one wallpaper per category every hour",
+        "categories": list(CATEGORY_RULES),
+        "target_per_hour": len(CATEGORY_RULES) * WALLPAPERS_PER_CATEGORY_PER_HOUR,
+        "saved_wallpapers": count,
+        "last_generated_at": latest[0] if latest else None,
+        "message": "Gemini image generation is configured." if GEMINI_API_KEY
+                   else "Add GEMINI_API_KEY to the backend environment to enable image generation."
     }
