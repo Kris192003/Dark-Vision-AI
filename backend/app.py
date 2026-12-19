@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import feedparser
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
 from google import genai
 from google.genai import types
@@ -253,6 +253,44 @@ def manual_scan(authorization: str | None = Header(default=None)):
     if not ADMIN_TOKEN or authorization != f"Bearer {ADMIN_TOKEN}":
         raise HTTPException(status_code=401, detail="Unauthorized")
     return scan_feeds()
+
+@app.post("/admin/upload-wallpaper")
+async def upload_wallpaper(
+    authorization: str | None = Header(default=None),
+    file: UploadFile = File(...),
+    category: str = Form(...),
+    title: str = Form(...),
+    is_ai_generated: bool = Form(default=False),
+):
+    if not ADMIN_TOKEN or authorization != f"Bearer {ADMIN_TOKEN}":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    allowed = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+    extension = allowed.get(file.content_type or "")
+    if not extension:
+        raise HTTPException(status_code=415, detail="Only JPEG, PNG and WebP images are accepted")
+    category = category.strip()
+    title = title.strip()
+    if category not in CATEGORY_RULES or not title:
+        raise HTTPException(status_code=400, detail="Choose a supported category and provide a title")
+    data = await file.read(12 * 1024 * 1024 + 1)
+    if not data or len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image must be between 1 byte and 12 MB")
+    if not data.startswith((b"RIFF", b"\\x89PNG", b"\\xff\\xd8\\xff")):
+        raise HTTPException(status_code=415, detail="File content does not match a supported image")
+    wallpaper_id = uuid.uuid4().hex
+    filename = f"{category.lower().replace(' ', '_')}_{wallpaper_id}{extension}"
+    (WALLPAPER_DIR / filename).write_bytes(data)
+    created_at = datetime.now(timezone.utc).isoformat()
+    prompt = f"User-uploaded wallpaper: {title}"
+    model = "user-uploaded-ai" if is_ai_generated else "user-uploaded"
+    with db() as con:
+        con.execute(
+            "INSERT INTO wallpapers VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (wallpaper_id, category, title, filename, prompt, model, created_at, "")
+        )
+    return {"id": wallpaper_id, "category": category, "title": title,
+            "url": f"/wallpaper-files/{filename}", "created_at": created_at,
+            "is_ai_generated": is_ai_generated}
 
 @app.get("/wallpapers")
 def wallpapers(category: str | None = None, limit: int = 100):
