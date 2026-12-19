@@ -100,7 +100,6 @@ def main():
         raise RuntimeError("No GPU detected. In Kaggle: Settings > Accelerator > GPU.")
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     print("Loading public model:", MODEL_ID)
-    pipe = AutoPipelineForText2Text2Image.from_pretrained if False else None
     pipe = AutoPipelineForText2Image.from_pretrained(
         MODEL_ID, torch_dtype=torch.float16, variant="fp16"
     )
