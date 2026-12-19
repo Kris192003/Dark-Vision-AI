@@ -10,11 +10,12 @@ from fastapi import FastAPI, Header, HTTPException
 
 DB_PATH = os.getenv("DATABASE_PATH", "wallpaper_studio.db")
 # Allow the requested 10-minute cadence; clamp invalid values to at least 1 minute.
-SCAN_INTERVAL = max(1, int(os.getenv("SCAN_INTERVAL_MINUTES", "10")))
+SCAN_INTERVAL = max(1, int(os.getenv("SCAN_INTERVAL_MINUTES", "60")))
+WALLPAPERS_PER_CATEGORY_PER_HOUR = max(1, int(os.getenv("WALLPAPERS_PER_CATEGORY_PER_HOUR", "1")))
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 FEEDS = [x.strip() for x in os.getenv("TREND_RSS_FEEDS", "").split(",") if x.strip()]
 
-app = FastAPI(title="AI Wallpaper Studio Trend Engine", version="0.1.1")
+app = FastAPI(title="AI Wallpaper Studio Trend Engine", version="0.2.0")
 
 CATEGORY_RULES = {
     "Anime": ["anime", "manga", "animation", "kawaii"],
@@ -99,7 +100,11 @@ def stop_scheduler():
 @app.get("/health")
 def health():
     return {"status": "ok", "configured_sources": len(FEEDS),
-            "scan_interval_minutes": SCAN_INTERVAL}
+            "scan_interval_minutes": SCAN_INTERVAL,
+            "generation_cycle": "hourly",
+            "wallpapers_per_category_per_hour": WALLPAPERS_PER_CATEGORY_PER_HOUR,
+            "target_wallpapers_per_hour": len(CATEGORY_RULES) * WALLPAPERS_PER_CATEGORY_PER_HOUR,
+            "categories": list(CATEGORY_RULES)}
 
 @app.get("/trends")
 def trends(category: str | None = None, limit: int = 100):
