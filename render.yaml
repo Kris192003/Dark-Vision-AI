@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: dark-vision-ai-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_IMAGE_MODEL
+        value: gemini-3.1-flash-image
+      - key: SCAN_INTERVAL_MINUTES
+        value: "60"
+      - key: WALLPAPERS_PER_CATEGORY_PER_HOUR
+        value: "1"
+      - key: ADMIN_TOKEN
+        generateValue: true
