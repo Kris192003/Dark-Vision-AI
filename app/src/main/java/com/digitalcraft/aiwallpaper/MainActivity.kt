@@ -1,6 +1,12 @@
 package com.digitalcraft.aiwallpaper
 
 import android.app.WallpaperManager
+import android.app.WallpaperInfo
+import android.content.ComponentName
+import android.content.Intent
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import android.content.ContentValues
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +14,9 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +48,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 private const val API_BASE = "https://dark-vision-ai-backend.onrender.com"
 private val Ink = Color(0xFF080A12)
@@ -55,8 +66,18 @@ data class WallpaperItem(
 )
 
 class MainActivity : ComponentActivity() {
+    private fun scheduleLauncherIconRotation() {
+        val request = PeriodicWorkRequestBuilder<IconRotationWorker>(1, TimeUnit.HOURS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "dark_vision_launcher_icon_rotation",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        scheduleLauncherIconRotation()
         setContent { DarkVisionApp() }
     }
 }
@@ -71,6 +92,17 @@ private fun DarkVisionApp() {
     var savedIds by remember { mutableStateOf(loadSavedIds(context)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showIntro by remember { mutableStateOf(true) }
+    val introScale = remember { Animatable(0.72f) }
+    val introAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        introAlpha.animateTo(1f, tween(450))
+        introScale.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
+        kotlinx.coroutines.delay(1150)
+        introAlpha.animateTo(0f, tween(350))
+        showIntro = false
+    }
 
     suspend fun refresh() {
         loading = true
@@ -131,6 +163,12 @@ private fun DarkVisionApp() {
                         Text("DARK VISION AI", color = Violet, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                         Text(if (selectedTab == "Explore") "Wallpaper universe" else "Your collection", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
                     }
+                    TextButton(onClick = {
+                        val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+                            putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, LiveNebulaWallpaperService::class.java))
+                        }
+                        context.startActivity(intent)
+                    }) { Text("Live", color = Violet) }
                     IconButton(onClick = { scope.launch { refresh() } }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh wallpapers", tint = Color.White)
                     }
