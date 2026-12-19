@@ -275,7 +275,7 @@ async def upload_wallpaper(
     data = await file.read(12 * 1024 * 1024 + 1)
     if not data or len(data) > 12 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Image must be between 1 byte and 12 MB")
-    if not data.startswith((b"RIFF", b"\\x89PNG", b"\\xff\\xd8\\xff")):
+    if not (data.startswith(b"RIFF") or data.startswith(bytes([137, 80, 78, 71])) or data.startswith(bytes([255, 216, 255]))):
         raise HTTPException(status_code=415, detail="File content does not match a supported image")
     wallpaper_id = uuid.uuid4().hex
     filename = f"{category.lower().replace(' ', '_')}_{wallpaper_id}{extension}"
