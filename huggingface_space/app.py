@@ -23,19 +23,13 @@ RULES = {
     "Technology": ["technology", "robot", "cyber", "futuristic"],
 }
 
-pipe = None
-
-def get_pipe():
-    global pipe
-    if pipe is None:
-        pipe = AutoPipelineForText2Image.from_pretrained(
-            MODEL_ID, torch_dtype=torch.float16, variant="fp16"
-        ).to("cuda")
-        try:
-            pipe.enable_attention_slicing()
-        except Exception:
-            pass
-    return pipe
+pipe = AutoPipelineForText2Image.from_pretrained(
+    MODEL_ID, torch_dtype=torch.float16, variant="fp16"
+).to("cuda")
+try:
+    pipe.enable_attention_slicing()
+except Exception:
+    pass
 
 def latest_trend():
     entries = []
@@ -67,7 +61,7 @@ def build_prompt(category, title):
 def create_from_trend():
     category, title = latest_trend()
     prompt = build_prompt(category, title)
-    image = get_pipe()(prompt, num_inference_steps=2, guidance_scale=0.0,
+    image = pipe(prompt, num_inference_steps=2, guidance_scale=0.0,
                        height=512, width=512).images[0]
     return image, category, title, prompt
 
