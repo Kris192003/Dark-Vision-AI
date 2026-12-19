@@ -9,11 +9,12 @@ import feedparser
 from fastapi import FastAPI, Header, HTTPException
 
 DB_PATH = os.getenv("DATABASE_PATH", "wallpaper_studio.db")
-SCAN_INTERVAL = max(30, int(os.getenv("SCAN_INTERVAL_MINUTES", "180")))
+# Allow the requested 10-minute cadence; clamp invalid values to at least 1 minute.
+SCAN_INTERVAL = max(1, int(os.getenv("SCAN_INTERVAL_MINUTES", "10")))
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 FEEDS = [x.strip() for x in os.getenv("TREND_RSS_FEEDS", "").split(",") if x.strip()]
 
-app = FastAPI(title="AI Wallpaper Studio Trend Engine", version="0.1.0")
+app = FastAPI(title="AI Wallpaper Studio Trend Engine", version="0.1.1")
 
 CATEGORY_RULES = {
     "Anime": ["anime", "manga", "animation", "kawaii"],
@@ -45,7 +46,7 @@ def classify(text):
     return best if scores[best] else "Explore"
 
 def make_original_prompt(title, summary, category):
-    context = re.sub(r"\s+", " ", f"{title}. {summary or ''}").strip()[:500]
+    context = re.sub(r"\\s+", " ", f"{title}. {summary or ''}").strip()[:500]
     return (
         f"Create an original premium {category.lower()} smartphone wallpaper inspired "
         f"by this public trend topic: {context}. Portrait 9:19.5 composition, "
@@ -66,7 +67,7 @@ def scan_feeds():
             if not title:
                 continue
             summary = re.sub("<[^>]+>", " ", entry.get("summary", ""))
-            summary = re.sub(r"\s+", " ", summary).strip()[:700]
+            summary = re.sub(r"\\s+", " ", summary).strip()[:700]
             category = classify(title + " " + summary)
             source_url = entry.get("link", "")
             fingerprint = hashlib.sha256((host + title.lower()).encode()).hexdigest()
