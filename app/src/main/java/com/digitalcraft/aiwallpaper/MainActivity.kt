@@ -85,7 +85,7 @@ private fun DarkVisionApp() {
                     readTimeout = 30000
                 }
                 try {
-                    if (connection.responseCode !in 200..299) error("Server returned ${connection.responseCode}")
+                    if (connection.responseCode !in 200..299) throw java.io.IOException("Server returned ${connection.responseCode}")
                     val body = connection.inputStream.bufferedReader().use { it.readText() }
                     val array = JSONArray(body)
                     buildList {
@@ -146,7 +146,7 @@ private fun DarkVisionApp() {
                     )
                     NavigationBarItem(
                         selected = selectedTab == "Saved",
-                        onClick = { selectedTab = "Saved" },
+                        onClick = { selectedTab = "Saved"; selectedCategory = "All" },
                         icon = { Icon(Icons.Default.Favorite, contentDescription = null) },
                         label = { Text("Saved") }
                     )
