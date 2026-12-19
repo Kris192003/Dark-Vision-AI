@@ -59,7 +59,7 @@ private val Ink = Color(0xFF080A12)
 private val Panel = Color(0xFF171A28)
 private val Violet = Color(0xFF9B7BFF)
 private val Muted = Color(0xFF9AA3B8)
-private val categories = listOf("All", "Trending", "AI Generated", "Anime", "Manga", "Cartoon", "Nature", "Wildlife", "Animals", "Birds", "Ocean", "Underwater", "Mountains", "Flowers", "Forest", "Space", "Galaxy", "Planets", "Astronomy", "Sci-Fi", "Cyberpunk", "Neon", "Cars", "Bikes", "Luxury", "Architecture", "City", "Travel", "Fantasy", "Mythology", "Horror", "Dark", "Gaming", "Superheroes", "Movies", "Music", "Sports", "Fitness", "Love", "Couple", "Aesthetic", "Minimalist", "AMOLED", "Abstract", "3D Art", "Digital Art", "Quotes", "Devotional", "Festivals", "Seasons", "Food", "Fashion", "Photography", "Technology")
+private val categories = listOf("All", "Trending", "AI Generated", "Anime", "Cartoon", "Nature", "Wildlife", "Birds", "Ocean", "Mountains", "Flowers", "Galaxy", "Sci-Fi", "Cyberpunk", "Cars", "Bikes", "Luxury", "Architecture", "Travel", "Fantasy", "Mythology", "Horror", "Gaming", "Superheroes", "Movies", "Music", "Sports", "Fitness", "Love", "Aesthetic", "Minimalist", "AMOLED", "Abstract", "3D Art", "Digital Art", "Quotes", "Devotional", "Festivals", "Seasons", "Food", "Fashion", "Photography", "Technology")
 
 data class WallpaperItem(
     val id: String,
@@ -114,8 +114,7 @@ private fun DarkVisionApp() {
         error = null
         try {
             wallpapers = withContext(Dispatchers.IO) {
-                val endpoint = if (selectedCategory == "All") "$API_BASE/wallpapers?limit=100"
-                    else "$API_BASE/wallpapers?category=${java.net.URLEncoder.encode(selectedCategory, "UTF-8")}&limit=100"
+                val endpoint = "$API_BASE/wallpapers?limit=300"
                 val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 20000
@@ -217,7 +216,12 @@ private fun DarkVisionApp() {
                     Text("Wallpapers you saved on this device", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 }
 
-                val categoryWallpapers = when (selectedCategory) {\n                    "All" -> wallpapers\n                    "Trending" -> wallpapers.sortedByDescending { it.createdAt }\n                    "AI Generated" -> wallpapers.filter { it.category.contains("AI", true) || it.title.contains("AI", true) }\n                    else -> wallpapers.filter { it.category.equals(selectedCategory, true) || it.title.contains(selectedCategory, true) }\n                }\n                val visible = if (selectedTab == "Saved") wallpapers.filter { it.id in savedIds } else categoryWallpapers
+                val categoryWallpapers = when (selectedCategory) {
+                    "All", "AI Generated" -> wallpapers
+                    "Trending" -> wallpapers.sortedByDescending { it.createdAt }
+                    else -> wallpapers.filter { it.category.equals(selectedCategory, true) }
+                }
+                val visible = if (selectedTab == "Saved") wallpapers.filter { it.id in savedIds } else categoryWallpapers
                 when {
                     loading && wallpapers.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Violet)
