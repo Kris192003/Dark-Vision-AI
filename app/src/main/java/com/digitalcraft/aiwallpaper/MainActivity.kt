@@ -17,6 +17,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -94,6 +97,7 @@ private fun DarkVisionApp() {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showIntro by remember { mutableStateOf(true) }
+    var previewWallpaper by remember { mutableStateOf<WallpaperItem?>(null) }
     val introScale = remember { Animatable(0.72f) }
     val introAlpha = remember { Animatable(0f) }
 
@@ -153,6 +157,7 @@ private fun DarkVisionApp() {
         primary = Violet, background = Ink, surface = Panel,
         onBackground = Color.White, onSurface = Color.White
     )) {
+        Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = Ink,
             topBar = {
@@ -255,12 +260,48 @@ private fun DarkVisionApp() {
                                     storeSavedIds(context, savedIds)
                                 },
                                 onDownload = { downloadWallpaper(context, item) },
-                                onSet = { setAsWallpaper(context, item) }
+                                onSet = { previewWallpaper = item }
                             )
                         }
                     }
                 }
             }
+        }
+        AnimatedVisibility(visible = showIntro, enter = fadeIn(tween(250)), exit = fadeOut(tween(450))) {
+            Box(Modifier.fillMaxSize().background(Ink), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(116.dp).graphicsLayer {
+                        scaleX = introScale.value
+                        scaleY = introScale.value
+                        alpha = introAlpha.value
+                    }.clip(RoundedCornerShape(32.dp)).background(Panel), contentAlignment = Alignment.Center) {
+                        Text("DV", color = Violet, fontSize = 46.sp, fontWeight = FontWeight.Black)
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    Text("DARK VISION AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("ENTER YOUR UNIVERSE", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(26.dp))
+                    LinearProgressIndicator(color = Violet, trackColor = Panel, modifier = Modifier.width(132.dp))
+                }
+            }
+        }
+        previewWallpaper?.let { item ->
+            androidx.compose.ui.window.Dialog(onDismissRequest = { previewWallpaper = null }) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Panel).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("WALLPAPER PREVIEW", color = Violet, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(12.dp))
+                    AsyncImage(model = item.imageUrl, contentDescription = "Wallpaper preview", modifier = Modifier.fillMaxWidth().height(390.dp).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Choose where to apply", color = Color.White, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { setAsWallpaper(context, item, WallpaperManager.FLAG_SYSTEM); previewWallpaper = null }, modifier = Modifier.fillMaxWidth()) { Text("Set Home screen") }
+                    OutlinedButton(onClick = { setAsWallpaper(context, item, WallpaperManager.FLAG_LOCK); previewWallpaper = null }, modifier = Modifier.fillMaxWidth()) { Text("Set Lock screen") }
+                    TextButton(onClick = { setAsWallpaper(context, item, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK); previewWallpaper = null }) { Text("Set both screens") }
+                    TextButton(onClick = { previewWallpaper = null }) { Text("Cancel") }
+                }
+            }
+        }
         }
     }
 }
@@ -341,12 +382,12 @@ private fun downloadWallpaper(context: android.content.Context, item: WallpaperI
     }
 }
 
-private fun setAsWallpaper(context: android.content.Context, item: WallpaperItem) {
+private fun setAsWallpaper(context: android.content.Context, item: WallpaperItem, which: Int) {
     kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
         try {
             val bytes = withContext(Dispatchers.IO) { fetchImage(item.imageUrl) }
             val manager = WallpaperManager.getInstance(context)
-            withContext(Dispatchers.IO) { manager.setStream(bytes.inputStream()) }
+            withContext(Dispatchers.IO) { manager.setStream(bytes.inputStream(), null, true, which) }
             Toast.makeText(context, "Wallpaper applied!", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(context, "Could not set wallpaper: ${e.message}", Toast.LENGTH_LONG).show()
