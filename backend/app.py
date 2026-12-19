@@ -267,7 +267,11 @@ def wallpapers(category: str | None = None, limit: int = 100):
                 "SELECT * FROM wallpapers ORDER BY created_at DESC LIMIT ?",
                 (limit,)).fetchall()
     return [
-        {**dict(row), "url": f"/wallpaper-files/{row['filename']}"}
+        {
+            **dict(row),
+            "url": f"/wallpaper-files/{row['filename']}",
+            "is_ai_generated": "gemini" in str(row["model"]).lower()
+        }
         for row in rows
     ]
 
