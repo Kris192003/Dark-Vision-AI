@@ -92,7 +92,18 @@ private fun DarkVisionApp() {
     val scope = rememberCoroutineScope()
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedTab by remember { mutableStateOf("Explore") }
-    var wallpapers by remember { mutableStateOf<List<WallpaperItem>>(emptyList()) }
+    val bundledWallpapers = remember {
+        listOf(
+            WallpaperItem(
+                id = "local-galaxy-nebula",
+                category = "Galaxy",
+                title = "Violet Nebula",
+                imageUrl = "file:///android_asset/wallpapers/galaxy_nebula.webp",
+                createdAt = "2026-12-19T20:00:00Z"
+            )
+        )
+    }
+    var wallpapers by remember { mutableStateOf(bundledWallpapers) }
     var savedIds by remember { mutableStateOf(loadSavedIds(context)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -113,12 +124,12 @@ private fun DarkVisionApp() {
         loading = true
         error = null
         try {
-            wallpapers = withContext(Dispatchers.IO) {
+            val remoteWallpapers = withContext(Dispatchers.IO) {
                 val endpoint = "$API_BASE/wallpapers?limit=300"
                 val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 20000
-                    readTimeout = 30000
+                    connectTimeout = 12000
+                    readTimeout = 18000
                 }
                 try {
                     if (connection.responseCode !in 200..299) throw java.io.IOException("Server returned ${connection.responseCode}")
@@ -128,7 +139,7 @@ private fun DarkVisionApp() {
                         for (i in 0 until array.length()) {
                             val item = array.getJSONObject(i)
                             val path = item.optString("url")
-                            add(
+                            if (path.isNotBlank()) add(
                                 WallpaperItem(
                                     id = item.optString("id"),
                                     category = item.optString("category", "Wallpaper"),
@@ -143,8 +154,11 @@ private fun DarkVisionApp() {
                     connection.disconnect()
                 }
             }
+            wallpapers = (bundledWallpapers + remoteWallpapers).distinctBy { it.id }
         } catch (e: Exception) {
-            error = e.message ?: "Could not load wallpapers. Check your connection and try again."
+            // Keep bundled wallpapers available even when the free backend is asleep/offline.
+            if (wallpapers.isEmpty()) wallpapers = bundledWallpapers
+            error = if (wallpapers.isEmpty()) (e.message ?: "Could not load wallpapers. Check your connection and try again.") else null
         } finally {
             loading = false
         }
