@@ -308,7 +308,7 @@ def wallpapers(category: str | None = None, limit: int = 100):
         {
             **dict(row),
             "url": f"/wallpaper-files/{row['filename']}",
-            "is_ai_generated": "gemini" in str(row["model"]).lower()
+            "is_ai_generated": ("gemini" in str(row["model"]).lower() or "ai" in str(row["model"]).lower())
         }
         for row in rows
     ]
