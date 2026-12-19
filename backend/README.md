@@ -9,7 +9,7 @@ This service periodically reads RSS metadata from feeds you explicitly configure
 - Set a strong `ADMIN_TOKEN`.
 - Start with `uvicorn app:app --host 0.0.0.0 --port 8000`.
 
-The service scans every `SCAN_INTERVAL_MINUTES` (minimum 30 minutes), stores trend metadata in SQLite, and exposes `/trends`, `/health`, and a protected manual scan endpoint.
+The default scan interval is every 10 minutes (configurable with `SCAN_INTERVAL_MINUTES`, minimum 1 minute). The service stores trend metadata in SQLite and exposes `/trends`, `/health`, and a protected manual scan endpoint.
 
 ## Important limitations
 - This is an initial RSS-based trend collector, not a universal web scraper.
