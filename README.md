@@ -2,34 +2,30 @@
 
 Android-first hybrid AI wallpaper generator.
 
-## Product direction
+## Starter app included
+- Native Kotlin + Jetpack Compose Android project
+- Dark UI with Create, Discover and Saved tabs
+- Wallpaper category selector, prompt entry and HD/2K/4K preference chips
+- Honest demo mode: it prepares a prompt but does not pretend to render an image without a connected provider
 
-A polished Android app with a hybrid generation experience:
-- Free/demo mode with bundled sample wallpapers and prompt builder.
-- Premium provider mode connected through a secure backend; API keys must never be shipped in the APK.
-- Trend discovery based on permitted public APIs, RSS feeds, licensed datasets, and sources that explicitly allow automated access.
-- Analyze trend signals (keywords, palette, subject, style) and generate original prompts. Do not redistribute scraped copyrighted wallpapers or bypass access controls.
+## Hybrid AI architecture
+1. Android app calls your HTTPS backend.
+2. Backend authenticates requests, applies rate limits and calls the selected image-generation provider.
+3. Provider credentials live only in backend environment secrets, never in the APK.
+4. Trend ingestion uses permitted public APIs, RSS feeds, licensed datasets and sources that explicitly allow automated access.
+5. Extract trend keywords, palettes and style signals; turn them into original prompts. Do not copy or redistribute scraped copyrighted images.
 
-## Planned features
+## Planned next milestones
+- Backend endpoints for generation, trend summaries, history and user quotas
+- Provider adapter for a selected image-generation service
+- Real wallpaper download and Android set-wallpaper flow
+- Favorites and generation history persistence
+- Trend-source connectors with attribution, rate limits and terms compliance
 
-- Prompt-to-wallpaper generation
-- Categories: anime, nature, galaxy, cars, 3D, fantasy, horror, abstract, minimalist
-- Portrait phone presets and HD/2K/4K output choices (actual resolution depends on provider)
-- Discover/trending, search, filters, daily inspiration
-- Preview, download, favorites, history
-- Android wallpaper-setting integration where supported
-- Settings, onboarding, error/loading/empty states
-- Secure backend integration with environment-managed secrets
-- Demo mode when provider credentials are absent
+## Build an APK
+1. Open this repository in Android Studio with JDK 17 and Android SDK 35 installed.
+2. Allow Gradle sync to complete.
+3. Select **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
+4. For distribution, configure signing and create a signed APK or AAB.
 
-## Android delivery
-
-The application must include an Android build path and instructions for producing a signed APK/AAB. A distributable APK is not available until a successful Android build has been run and verified.
-
-## Suggested architecture
-
-- Android client: Kotlin + Jetpack Compose
-- Backend: HTTPS API for image generation and trend ingestion
-- Provider adapters: configurable image-generation provider(s)
-- Trend adapters: public feeds/APIs with per-source terms and rate limits
-- Local storage: favorites and generation history
+**Status:** Source starter files have been committed. No APK has yet been built or device-tested. The image-generation backend and live trend connectors are not yet implemented.
