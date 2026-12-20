@@ -309,9 +309,10 @@ def _run_video_job(job_id, prompt, image_bytes=None, mime_type=None, aspect_rati
         source_args = {"prompt": prompt}
         if image_bytes:
             source_args["image"] = types.Image(image_bytes=image_bytes, mime_type=mime_type or "image/jpeg")
+        source = types.GenerateVideosSource(**source_args)
         operation = client.models.generate_videos(
             model=VIDEO_MODEL,
-            source=types.GenerateVideosSource(**source_args),
+            source=source,
             config=types.GenerateVideosConfig(
                 number_of_videos=1,
                 duration_seconds=5,
