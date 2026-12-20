@@ -4,6 +4,8 @@ import sqlite3
 import hashlib
 import threading
 import uuid
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -24,10 +26,17 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
 WALLPAPER_DIR = Path(os.getenv("WALLPAPER_OUTPUT_DIR", "generated_wallpapers"))
 WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
+VIDEO_DIR = Path(os.getenv("VIDEO_OUTPUT_DIR", "generated_videos"))
+VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+VIDEO_MODEL = os.getenv("GEMINI_VIDEO_MODEL", "veo-3.1-fast-generate-001")
+video_jobs = {}
+video_lock = threading.Lock()
+video_executor = ThreadPoolExecutor(max_workers=1)
 _generation_lock = threading.Lock()
 
 app = FastAPI(title="Dark Vision AI Trend and Wallpaper Engine", version="0.3.0")
 app.mount("/wallpaper-files", StaticFiles(directory=str(WALLPAPER_DIR)), name="wallpaper-files")
+app.mount("/generated-videos", StaticFiles(directory=str(VIDEO_DIR)), name="generated-videos")
 
 CATEGORY_RULES = {
     "Anime": ["anime", "manga", "kawaii", "shonen", "shojo"],
@@ -291,6 +300,79 @@ async def upload_wallpaper(
     return {"id": wallpaper_id, "category": category, "title": title,
             "url": f"/wallpaper-files/{filename}", "created_at": created_at,
             "is_ai_generated": is_ai_generated}
+
+def _run_video_job(job_id, prompt, image_bytes=None, mime_type=None, aspect_ratio="9:16"):
+    try:
+        if not GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY is not configured")
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        source_args = {"prompt": prompt}
+        if image_bytes:
+            source_args["image"] = types.Image(image_bytes=image_bytes, mime_type=mime_type or "image/jpeg")
+        operation = client.models.generate_videos(
+            model=VIDEO_MODEL,
+            source=types.GenerateVideosSource(**source_args),
+            config=types.GenerateVideosConfig(
+                number_of_videos=1,
+                duration_seconds=5,
+                aspect_ratio=aspect_ratio,
+                enhance_prompt=True,
+            ),
+        )
+        with video_lock:
+            video_jobs[job_id] = {"status": "processing", "message": "Video is rendering"}
+        deadline = time.time() + 1500
+        while not operation.done and time.time() < deadline:
+            time.sleep(10)
+            operation = client.operations.get(operation)
+        if not operation.done:
+            raise TimeoutError("Video generation timed out. Please try again.")
+        generated = (operation.response.generated_videos or []) if operation.response else []
+        if not generated:
+            raise RuntimeError("The video model returned no video. Check model access and billing.")
+        filename = f"{job_id}.mp4"
+        output_path = VIDEO_DIR / filename
+        generated[0].video.save(str(output_path))
+        with video_lock:
+            video_jobs[job_id] = {"status": "completed", "video_url": f"/generated-videos/{filename}", "message": "Video ready"}
+    except Exception as exc:
+        with video_lock:
+            video_jobs[job_id] = {"status": "failed", "message": str(exc)[:500]}
+
+@app.post("/video/generate")
+async def generate_video(
+    prompt: str = Form(default=""),
+    image: UploadFile | None = File(default=None),
+    aspect_ratio: str = Form(default="9:16"),
+):
+    prompt = prompt.strip()
+    if not prompt and image is None:
+        raise HTTPException(status_code=400, detail="Enter a prompt or upload an image")
+    if len(prompt) > 1800:
+        raise HTTPException(status_code=400, detail="Prompt is too long (max 1800 characters)")
+    if aspect_ratio not in ("9:16", "16:9"):
+        raise HTTPException(status_code=400, detail="Aspect ratio must be 9:16 or 16:9")
+    image_bytes, mime_type = None, None
+    if image is not None:
+        mime_type = image.content_type or ""
+        if mime_type not in ("image/jpeg", "image/png", "image/webp"):
+            raise HTTPException(status_code=415, detail="Upload a JPG, PNG or WebP image")
+        image_bytes = await image.read(12 * 1024 * 1024 + 1)
+        if not image_bytes or len(image_bytes) > 12 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Image must be under 12 MB")
+    job_id = uuid.uuid4().hex
+    with video_lock:
+        video_jobs[job_id] = {"status": "queued", "message": "Waiting to start"}
+    video_executor.submit(_run_video_job, job_id, prompt, image_bytes, mime_type, aspect_ratio)
+    return {"job_id": job_id, "status": "queued", "message": "Video generation queued"}
+
+@app.get("/video/status/{job_id}")
+def video_status(job_id: str):
+    with video_lock:
+        job = video_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Video job not found (server may have restarted)")
+    return {"job_id": job_id, **job}
 
 @app.get("/wallpapers")
 def wallpapers(category: str | None = None, limit: int = 100):
