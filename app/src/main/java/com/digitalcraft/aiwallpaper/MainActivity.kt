@@ -106,6 +106,10 @@ private fun DarkVisionApp() {
         )
     }
     var wallpapers by remember { mutableStateOf(bundledWallpapers) }
+    LaunchedEffect(Unit) {
+        val offlineLibrary = withContext(Dispatchers.IO) { createBundledWallpaperLibrary(context) }
+        wallpapers = (offlineLibrary + wallpapers).distinctBy { it.id }
+    }
     var savedIds by remember { mutableStateOf(loadSavedIds(context)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -157,7 +161,7 @@ private fun DarkVisionApp() {
                     connection.disconnect()
                 }
             }
-            wallpapers = (bundledWallpapers + remoteWallpapers).distinctBy { it.id }
+            wallpapers = (wallpapers + remoteWallpapers).distinctBy { it.id }
         } catch (e: Exception) {
             // Keep bundled wallpapers available even when the free backend is asleep/offline.
             if (wallpapers.isEmpty()) wallpapers = bundledWallpapers
