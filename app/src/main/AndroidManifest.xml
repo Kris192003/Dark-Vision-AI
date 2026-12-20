@@ -9,6 +9,7 @@
         android:roundIcon="@drawable/dv_logo"
         android:usesCleartextTraffic="false">
 
+        <activity android:name=".VideoGenerationActivity" android:exported="false" android:label="AI Video Studio" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
