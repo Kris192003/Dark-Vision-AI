@@ -188,6 +188,9 @@ private fun DarkVisionApp() {
                         Text(if (selectedTab == "Explore") "Wallpaper universe" else "Your collection", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
                     }
                     TextButton(onClick = {
+                        context.startActivity(Intent(context, VideoGenerationActivity::class.java))
+                    }) { Text("AI Video", color = Violet) }
+                    TextButton(onClick = {
                         val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
                             putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, LiveNebulaWallpaperService::class.java))
                         }
