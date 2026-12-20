@@ -106,10 +106,8 @@ private fun DarkVisionApp() {
         )
     }
     var wallpapers by remember { mutableStateOf(bundledWallpapers) }
-    LaunchedEffect(Unit) {
-        val offlineLibrary = withContext(Dispatchers.IO) { createBundledWallpaperLibrary(context) }
-        wallpapers = (offlineLibrary + wallpapers).distinctBy { it.id }
-    }
+    // Do not display generated geometric placeholders as finished wallpapers.
+    // Keep only verified artwork until real category assets are integrated.
     var savedIds by remember { mutableStateOf(loadSavedIds(context)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
