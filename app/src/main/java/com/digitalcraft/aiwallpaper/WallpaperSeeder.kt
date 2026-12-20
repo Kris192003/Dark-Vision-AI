@@ -107,7 +107,7 @@ fun createBundledWallpaperLibrary(context: Context): List<WallpaperItem> {
                 id = "offline-${index + 1}",
                 category = category,
                 title = "${category} • ${variant + 1}",
-                imageUrl = file.absolutePath,
+                imageUrl = file.toURI().toString(),
                 createdAt = "2026-12-%02dT00:00:00Z".format((index % 20) + 1),
                 isAiGenerated = true
             )
